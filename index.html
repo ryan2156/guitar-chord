@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>吉他和弦分析師 | Guitar Chord Analyzer</title>
+    <meta name="description" content="一個互動式的吉他和弦分析工具，支援 Tab 譜輸入、變調夾 (Capo) 模擬與和弦辨識。">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel (for parsing JSX) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        /* Custom scrollbar for fretboard */
+        .scrollbar-hide::-webkit-scrollbar {
+            display: none;
+        }
+        .scrollbar-hide {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        body {
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useCallback, useMemo } = React;
+
+        // --- 內建圖標組件 (Inline Icons) ---
+        // 為了確保部署穩定性，我們直接內嵌 SVG，不依賴外部 Lucide 腳本
+        
+        const Icon = ({ children, size = 24, className = "" }) => (
+            <svg 
+                xmlns="http://www.w3.org/2000/svg" 
+                width={size} 
+                height={size} 
+                viewBox="0 0 24 24" 
+                fill="none" 
+                stroke="currentColor" 
+                strokeWidth="2" 
+                strokeLinecap="round" 
+                strokeLinejoin="round" 
+                className={className}
+            >
+                {children}
+            </svg>
+        );
+
+        const Play = (props) => (
+            <Icon {...props}>
+                <polygon points="5 3 19 12 5 21 5 3" />
+            </Icon>
+        );
+
+        const Plus = (props) => (
+            <Icon {...props}>
+                <path d="M5 12h14" /><path d="M12 5v14" />
+            </Icon>
+        );
+
+        const Trash2 = (props) => (
+            <Icon {...props}>
+                <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><line x1="10" x2="10" y1="11" y2="17" /><line x1="14" x2="14" y1="11" y2="17" />
+            </Icon>
+        );
+
+        const ArrowLeft = (props) => (
+            <Icon {...props}>
+                <path d="m12 19-7-7 7-7" /><path d="M19 12H5" />
+            </Icon>
+        );
+
+        const ArrowRight = (props) => (
+            <Icon {...props}>
+                <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
+            </Icon>
+        );
+
+        const Volume2 = (props) => (
+            <Icon {...props}>
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </Icon>
+        );
+
+        const Music = (props) => (
+            <Icon {...props}>
+                <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
+            </Icon>
+        );
+
+        const RefreshCcw = (props) => (
+            <Icon {...props}>
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" />
+            </Icon>
+        );
+
+        const Eye = (props) => (
+            <Icon {...props}>
+                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" />
+            </Icon>
+        );
+
+        const EyeOff = (props) => (
+            <Icon {...props}>
+                <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7c.44 0 .87-.03 1.28-.09" /><line x1="2" x2="22" y1="2" y2="22" />
+            </Icon>
+        );
+
+        const ChevronDown = (props) => (
+            <Icon {...props}>
+                <path d="m6 9 6 6 6-6" />
+            </Icon>
+        );
+
+        const MousePointer2 = (props) => (
+            <Icon {...props}>
+                <path d="m3 3 7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/><path d="m13 13 6 6"/>
+            </Icon>
+        );
+
+        const XCircle = (props) => (
+            <Icon {...props}>
+                <circle cx="12" cy="12" r="10" /><path d="m15 9-6 6" /><path d="m9 9 6 6" />
+            </Icon>
+        );
+
+
+        // --- 音樂理論常數與工具 ---
+
+        const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+        const STRING_TUNING = [4, 11, 7, 2, 9, 4]; // E, B, G, D, A, E (Standard Tuning: high e to low E) indices in NOTES
+        // 對應: 0:e(High), 1:B, 2:G, 3:D, 4:A, 5:E(Low)
+
+        // 和弦公式 (相對於根音的半音距離)
+        const CHORD_FORMULAS = [
+            { name: 'Major', intervals: [0, 4, 7] },
+            { name: 'Minor', intervals: [0, 3, 7] },
+            { name: '5', intervals: [0, 7] },
+            { name: 'Dim', intervals: [0, 3, 6] },
+            { name: 'Aug', intervals: [0, 4, 8] },
+            { name: 'Sus2', intervals: [0, 2, 7] },
+            { name: 'Sus4', intervals: [0, 5, 7] },
+            { name: '7', intervals: [0, 4, 7, 10] },
+            { name: 'Maj7', intervals: [0, 4, 7, 11] },
+            { name: 'm7', intervals: [0, 3, 7, 10] },
+            { name: 'mM7', intervals: [0, 3, 7, 11] },
+            { name: 'add9', intervals: [0, 4, 7, 14] },
+            { name: 'mAdd9', intervals: [0, 3, 7, 14] },
+        ];
+
+        // 計算絕對音高
+        const getNoteIndex = (stringIndex, fret) => {
+            const openStringNoteIndex = STRING_TUNING[stringIndex];
+            return (openStringNoteIndex + fret) % 12;
+        };
+
+        const getNoteName = (stringIndex, fret) => {
+            return NOTES[getNoteIndex(stringIndex, fret)];
+        };
+
+        const getAudioFrequency = (stringIndex, fret) => {
+            const openStringFreqs = [329.63, 246.94, 196.00, 146.83, 110.00, 82.41];
+            const baseFreq = openStringFreqs[stringIndex];
+            return baseFreq * Math.pow(2, fret / 12);
+        };
+
+        // --- 和弦檢測核心演算法 ---
+        const detectChord = (activeNotes) => {
+            if (activeNotes.length < 2) return { name: '單音/無', details: '請選擇更多音符' };
+
+            const uniqueNoteIndices = [...new Set(activeNotes.map(n => getNoteIndex(n.string, n.fret)))].sort((a, b) => a - b);
+            let candidates = [];
+
+            for (let i = 0; i < uniqueNoteIndices.length; i++) {
+                const rootIndex = uniqueNoteIndices[i];
+                const rootName = NOTES[rootIndex];
+                
+                const currentIntervals = uniqueNoteIndices.map(noteIdx => {
+                    let interval = noteIdx - rootIndex;
+                    if (interval < 0) interval += 12;
+                    return interval;
+                }).sort((a, b) => a - b); 
+
+                for (const chord of CHORD_FORMULAS) {
+                    const hasAllIntervals = chord.intervals.every(interval => {
+                        if (interval === 7 && !currentIntervals.includes(7)) return true; 
+                        return currentIntervals.includes(interval);
+                    });
+
+                    const noAlienNotes = currentIntervals.every(interval => {
+                        return chord.intervals.includes(interval) || chord.intervals.includes(interval % 12);
+                    });
+
+                    if (hasAllIntervals && noAlienNotes) {
+                        candidates.push({
+                            root: rootName,
+                            quality: chord.name,
+                            score: chord.intervals.length
+                        });
+                    }
+                }
+            }
+
+            if (candidates.length > 0) {
+                candidates.sort((a, b) => b.score - a.score);
+                const bestMatch = candidates[0];
+                return { name: `${bestMatch.root}${bestMatch.quality}`, details: '匹配成功' };
+            }
+
+            const bassStringIndex = Math.max(...activeNotes.map(n => n.string));
+            const bassNoteObj = activeNotes.find(n => n.string === bassStringIndex);
+            const bassNote = getNoteName(bassNoteObj.string, bassNoteObj.fret);
+            
+            return { name: '未知和弦', details: `低音為 ${bassNote}，可能為複雜轉位或非三度疊置` };
+        };
+
+        // --- Helper: 產生預設空弦 (根據 Capo) ---
+        const getDefaultStrings = (capoVal = 0) => {
+            return Array.from({ length: 6 }, (_, i) => ({ string: i, fret: capoVal }));
+        };
+
+        // --- 組件 ---
+
+        function GuitarChordApp() {
+            // 初始化: 第一小節預設為空弦
+            const [measures, setMeasures] = useState([getDefaultStrings(0)]); 
+            const [currentMeasureIdx, setCurrentMeasureIdx] = useState(0);
+            const [isPlaying, setIsPlaying] = useState(false);
+            const [showAllNotes, setShowAllNotes] = useState(false);
+            const [capo, setCapo] = useState(0);
+            const [analysisResult, setAnalysisResult] = useState({ name: '等待輸入...', details: '點擊指板輸入音符' });
+
+            // 1. 取得原始音符
+            const rawActiveNotes = measures[currentMeasureIdx] || [];
+            
+            // 2. 過濾出有效的音符 (Capo 之後)
+            const activeNotes = rawActiveNotes.filter(n => n.fret >= capo);
+
+            // 3. 使用 Hash 防止 useEffect 迴圈
+            const activeNotesHash = JSON.stringify(activeNotes);
+
+            useEffect(() => {
+                let result;
+                if (activeNotes.length > 0) {
+                    result = detectChord(activeNotes);
+                } else {
+                    result = { name: '空小節', details: '點擊指板輸入 Tab 譜上的數字' };
+                }
+
+                setAnalysisResult(prev => {
+                    if (prev.name === result.name && prev.details === result.details) {
+                        return prev;
+                    }
+                    return result;
+                });
+            }, [activeNotesHash]);
+
+            // 更新 Capo 並同步更新音符
+            const updateCapo = (newCapo) => {
+                const oldCapo = capo;
+                setCapo(newCapo);
+
+                setMeasures(prevMeasures => {
+                    return prevMeasures.map(measure => {
+                        return measure.map(note => {
+                            // 如果音符原本是舊的空弦 (note.fret === oldCapo) 
+                            // 或者音符位置低於新的 Capo
+                            // 則將其更新為新的空弦位置
+                            if (note.fret === oldCapo || note.fret < newCapo) {
+                                return { ...note, fret: newCapo };
+                            }
+                            // 其他高把位音符保持不變
+                            return note;
+                        });
+                    });
+                });
+            };
+
+            const toggleNote = (string, fret) => {
+                if (fret < capo) return; 
+
+                setMeasures(prev => {
+                    const newMeasures = [...prev];
+                    const currentNotes = [...newMeasures[currentMeasureIdx]];
+                    
+                    const existingNoteIdx = currentNotes.findIndex(n => n.string === string);
+                    
+                    if (existingNoteIdx >= 0) {
+                        if (currentNotes[existingNoteIdx].fret === fret) {
+                            // 如果點擊的是當前已選中的音符，且它不是空弦，則「恢復為空弦」
+                            if (fret !== capo) {
+                                currentNotes[existingNoteIdx] = { string, fret: capo };
+                            }
+                        } else {
+                            // 點擊同弦不同格 -> 替換
+                            currentNotes[existingNoteIdx] = { string, fret };
+                        }
+                    } else {
+                        // 這條弦目前是 Mute 的 -> 新增音符
+                        currentNotes.push({ string, fret });
+                    }
+                    
+                    newMeasures[currentMeasureIdx] = currentNotes;
+                    return newMeasures;
+                });
+            };
+
+            // 切換該弦的 禁用/啟用 狀態
+            const toggleStringMute = (stringIdx) => {
+                setMeasures(prev => {
+                    const newMeasures = [...prev];
+                    const currentNotes = [...newMeasures[currentMeasureIdx]];
+                    
+                    const existingNoteIdx = currentNotes.findIndex(n => n.string === stringIdx);
+                    
+                    if (existingNoteIdx >= 0) {
+                        // 如果該弦有音符 -> 移除 (Mute/禁用)
+                        currentNotes.splice(existingNoteIdx, 1);
+                    } else {
+                        // 如果該弦是空的 -> 加入空弦音 (Capo 位置)
+                        currentNotes.push({ string: stringIdx, fret: capo });
+                    }
+                    
+                    newMeasures[currentMeasureIdx] = currentNotes;
+                    return newMeasures;
+                });
+            };
+
+            const playChord = useCallback(() => {
+                if (activeNotes.length === 0) return;
+                setIsPlaying(true);
+                
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AudioContext();
+                const now = ctx.currentTime;
+
+                activeNotes.forEach((note, index) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    
+                    osc.type = 'triangle';
+                    osc.frequency.value = getAudioFrequency(note.string, note.fret);
+                    
+                    gain.gain.setValueAtTime(0, now);
+                    const strumDelay = index * 0.05; 
+                    gain.gain.linearRampToValueAtTime(0.3, now + 0.1 + strumDelay);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 2.0 + strumDelay);
+                    
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    
+                    osc.start(now + strumDelay);
+                    osc.stop(now + 2.5 + strumDelay);
+                });
+
+                setTimeout(() => setIsPlaying(false), 2000);
+            }, [activeNotesHash]);
+
+            const addMeasure = () => {
+                setMeasures([...measures, getDefaultStrings(capo)]);
+                setCurrentMeasureIdx(measures.length);
+            };
+
+            const deleteMeasure = () => {
+                if (measures.length <= 1) {
+                    setMeasures([getDefaultStrings(capo)]);
+                    return;
+                }
+                const newMeasures = measures.filter((_, idx) => idx !== currentMeasureIdx);
+                setMeasures(newMeasures);
+                setCurrentMeasureIdx(Math.max(0, currentMeasureIdx - 1));
+            };
+
+            const clearMeasure = () => {
+                const newMeasures = [...measures];
+                newMeasures[currentMeasureIdx] = getDefaultStrings(capo);
+                setMeasures(newMeasures);
+            };
+
+            return (
+                <div className="min-h-screen bg-slate-900 text-slate-100 font-sans p-4 md:p-8 flex flex-col items-center">
+                    
+                    {/* Header */}
+                    <header className="w-full max-w-4xl mb-8 flex flex-col md:flex-row justify-between items-center border-b border-slate-700 pb-4">
+                        <div>
+                            <h1 className="text-3xl font-bold text-amber-400 flex items-center gap-2">
+                                <Music className="w-8 h-8" />
+                                吉他和弦分析師
+                            </h1>
+                            <p className="text-slate-400 text-sm mt-1">
+                                輸入 Tab 譜上的位置，自動計算和弦
+                            </p>
+                        </div>
+                        <div className="mt-4 md:mt-0 flex gap-2">
+                            <div className="bg-slate-800 px-4 py-2 rounded-lg border border-slate-700 text-center">
+                                <span className="block text-xs text-slate-500 uppercase tracking-wider">目前偵測</span>
+                                <span className="text-2xl font-bold text-green-400">{analysisResult.name}</span>
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Main Interface */}
+                    <main className="w-full max-w-4xl bg-slate-800 rounded-xl shadow-2xl overflow-hidden border border-slate-700">
+                        
+                        {/* Controls Bar */}
+                        <div className="bg-slate-750 p-4 flex flex-wrap justify-between items-center gap-4 border-b border-slate-700">
+                            <div className="flex items-center gap-2">
+                                <button 
+                                    onClick={() => setCurrentMeasureIdx(Math.max(0, currentMeasureIdx - 1))}
+                                    disabled={currentMeasureIdx === 0}
+                                    className="p-2 hover:bg-slate-700 rounded-full disabled:opacity-30 transition-colors"
+                                >
+                                    <ArrowLeft size={20} />
+                                </button>
+                                <span className="font-mono text-lg bg-slate-900 px-3 py-1 rounded">
+                                    小節 {currentMeasureIdx + 1} / {measures.length}
+                                </span>
+                                <button 
+                                    onClick={() => setCurrentMeasureIdx(Math.min(measures.length - 1, currentMeasureIdx + 1))}
+                                    disabled={currentMeasureIdx === measures.length - 1}
+                                    className="p-2 hover:bg-slate-700 rounded-full disabled:opacity-30 transition-colors"
+                                >
+                                    <ArrowRight size={20} />
+                                </button>
+                                <button 
+                                    onClick={addMeasure}
+                                    className="flex items-center gap-1 text-sm bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded-md transition-colors ml-2"
+                                >
+                                    <Plus size={16} /> 新增
+                                </button>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                                <button
+                                    onClick={() => setShowAllNotes(!showAllNotes)}
+                                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm transition-colors border ${
+                                        showAllNotes 
+                                        ? 'bg-slate-700 text-amber-400 border-amber-500/50' 
+                                        : 'bg-slate-800 text-slate-400 border-slate-600 hover:bg-slate-700'
+                                    }`}
+                                >
+                                    {showAllNotes ? <Eye size={16} /> : <EyeOff size={16} />}
+                                    {showAllNotes ? '隱藏' : '顯示'}
+                                </button>
+                                
+                                <button 
+                                    onClick={playChord}
+                                    disabled={activeNotes.length === 0}
+                                    className={`flex items-center gap-2 px-6 py-2 rounded-full font-bold transition-all ${
+                                        isPlaying 
+                                        ? 'bg-green-500 text-white shadow-[0_0_15px_rgba(34,197,94,0.5)]' 
+                                        : 'bg-amber-500 hover:bg-amber-400 text-slate-900'
+                                    }`}
+                                >
+                                    {isPlaying ? <Volume2 className="animate-pulse" /> : <Play />}
+                                    播放試聽
+                                </button>
+                                <button 
+                                    onClick={clearMeasure}
+                                    className="p-2 text-slate-400 hover:text-red-400 transition-colors"
+                                    title="重置為空弦"
+                                >
+                                    <RefreshCcw size={20} />
+                                </button>
+                                <button 
+                                    onClick={deleteMeasure}
+                                    className="p-2 text-slate-400 hover:text-red-400 transition-colors"
+                                    title="刪除小節"
+                                >
+                                    <Trash2 size={20} />
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Fretboard Visualization */}
+                        <div className="p-6 md:p-10 bg-slate-900 relative overflow-x-auto">
+                            <div className="min-w-[800px] select-none">
+                                
+                                {/* Capo Indicator & Controls */}
+                                <div className="flex pl-12 mb-1">
+                                    {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(fret => (
+                                        <div key={fret} className="w-12 flex flex-col items-center gap-1 group">
+                                            <button 
+                                                onClick={() => updateCapo(fret)}
+                                                className={`p-1 rounded transition-all hover:bg-slate-700 ${capo === fret ? 'text-amber-500' : 'text-slate-600 group-hover:text-slate-400'}`}
+                                                title={fret === 0 ? "移除 Capo (Open)" : `設定 Capo 在第 ${fret} 格`}
+                                            >
+                                                {capo === fret ? <ChevronDown size={20} strokeWidth={3} /> : <MousePointer2 size={14} className="opacity-0 group-hover:opacity-100 transition-opacity" />}
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {/* Fret Markers (Top) */}
+                                <div className="flex pl-12 mb-2 text-slate-500 font-mono text-xs relative">
+                                    {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(fret => (
+                                        <div key={fret} className={`w-12 text-center transition-colors ${capo === fret ? 'text-amber-500 font-bold' : ''}`}>
+                                            {fret === 0 ? 'Op' : fret}
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {/* Strings */}
+                                <div className="relative bg-[#1a1a1a] p-2 rounded-lg border-2 border-slate-700 shadow-inner">
+                                    {/* Fretboard Inlays (Dots) */}
+                                    <div className="absolute top-0 left-0 w-full h-full pointer-events-none">
+                                        {[3, 5, 7, 9, 15].map(f => (
+                                            <div key={f} className="absolute top-1/2 -translate-y-1/2 w-4 h-4 bg-slate-700 rounded-full opacity-50" style={{ left: `${(f * 48) + 68}px` }}></div>
+                                        ))}
+                                        <div className="absolute top-1/3 -translate-y-1/2 w-4 h-4 bg-slate-700 rounded-full opacity-50" style={{ left: `${(12 * 48) + 68}px` }}></div>
+                                        <div className="absolute top-2/3 -translate-y-1/2 w-4 h-4 bg-slate-700 rounded-full opacity-50" style={{ left: `${(12 * 48) + 68}px` }}></div>
+                                    </div>
+
+                                    {/* Visual Capo Bar */}
+                                    {capo > 0 && (
+                                        <div 
+                                            className="absolute top-0 bottom-0 w-2 bg-amber-600/80 shadow-[0_0_10px_rgba(245,158,11,0.5)] z-20 rounded-sm pointer-events-none transition-all duration-300"
+                                            style={{ left: `${(capo * 48) + 57}px` }} 
+                                        >
+                                            <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-amber-600 text-[10px] text-slate-900 font-bold px-1 rounded">CAPO</div>
+                                        </div>
+                                    )}
+
+                                    {STRING_TUNING.map((startNoteIdx, stringIdx) => {
+                                        const hasNote = activeNotes.some(n => n.string === stringIdx);
+                                        
+                                        return (
+                                            <div key={stringIdx} className="flex items-center h-10 relative">
+                                                {/* String Name Toggle (Mute/Open) */}
+                                                <button 
+                                                    onClick={() => toggleStringMute(stringIdx)}
+                                                    className={`w-10 font-bold text-center z-10 rounded mr-2 text-sm transition-all flex items-center justify-center shadow-sm
+                                                        ${hasNote 
+                                                        ? (capo > 0 ? 'text-amber-300 bg-slate-800 border border-amber-900/50 hover:bg-slate-700' : 'text-amber-500 bg-slate-800 border border-slate-700 hover:bg-slate-700') 
+                                                        : 'text-red-400 bg-slate-900/50 border border-red-900/30 opacity-70 hover:opacity-100'
+                                                        }`}
+                                                    title={hasNote ? '點擊禁用此弦 (Mute)' : '點擊啟用空弦 (Open)'}
+                                                >
+                                                    {hasNote ? NOTES[(startNoteIdx + capo) % 12] : '✕'}
+                                                </button>
+
+                                                {/* The String Line */}
+                                                <div className={`absolute left-12 right-0 top-1/2 -translate-y-1/2 shadow transition-colors ${hasNote ? 'bg-slate-500' : 'bg-slate-700/30'}`}
+                                                    style={{ height: `${stringIdx * 0.5 + 1}px` }}></div>
+
+                                                {/* Frets */}
+                                                {[...Array(16)].map((_, fret) => {
+                                                    const isActive = activeNotes.some(n => n.string === stringIdx && n.fret === fret);
+                                                    const noteName = getNoteName(stringIdx, fret);
+                                                    const isDisabled = fret < capo;
+
+                                                    return (
+                                                        <div 
+                                                            key={fret} 
+                                                            className={`w-12 h-10 border-r border-slate-600 relative flex items-center justify-center group z-10 transition-colors
+                                                                ${fret === 0 ? 'border-r-4 border-slate-400' : ''}
+                                                                ${isDisabled 
+                                                                ? 'bg-black/60 cursor-not-allowed border-r-slate-800' 
+                                                                : 'cursor-pointer hover:bg-slate-800/30'}
+                                                            `}
+                                                            onClick={() => toggleNote(stringIdx, fret)}
+                                                        >
+                                                            {/* Interactive Hit Area */}
+                                                            {!isDisabled && (
+                                                                <div className="absolute inset-0 opacity-0 group-hover:opacity-10 bg-white transition-opacity"></div>
+                                                            )}
+                                                            
+                                                            {/* Note Circle */}
+                                                            {isActive && !isDisabled && (
+                                                                <div className="w-7 h-7 bg-amber-500 rounded-full flex items-center justify-center text-slate-900 font-bold text-xs shadow-lg transform transition-transform scale-110">
+                                                                    {noteName}
+                                                                </div>
+                                                            )}
+                                                            
+                                                            {/* Ghost Note / Show All Note */}
+                                                            {!isActive && !isDisabled && hasNote && (
+                                                                <div className={`${showAllNotes ? 'flex opacity-40' : 'hidden group-hover:flex'} w-6 h-6 bg-slate-700/50 rounded-full items-center justify-center text-slate-300 text-[10px]`}>
+                                                                    {noteName}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Info Panel */}
+                        <div className="bg-slate-800 p-6 border-t border-slate-700 grid md:grid-cols-2 gap-6">
+                            <div>
+                                <h3 className="text-slate-400 text-sm uppercase font-bold mb-2">當前小節音符</h3>
+                                <div className="flex flex-wrap gap-2">
+                                    {activeNotes.length === 0 ? (
+                                        <span className="text-slate-600 italic">尚未選擇音符</span>
+                                    ) : (
+                                        activeNotes.sort((a,b) => a.string - b.string).map((n, i) => (
+                                            <span key={i} className="bg-slate-700 text-slate-200 px-3 py-1 rounded-full text-sm border border-slate-600">
+                                                {getNoteName(n.string, n.fret)} 
+                                                <span className="text-slate-500 text-xs ml-1">
+                                                    (弦{n.string+1} / 格{n.fret})
+                                                </span>
+                                            </span>
+                                        ))
+                                    )}
+                                </div>
+                            </div>
+                            <div>
+                                <h3 className="text-slate-400 text-sm uppercase font-bold mb-2">分析詳情 {capo > 0 && <span className='text-amber-500 text-xs'>(Capo 在第 {capo} 格)</span>}</h3>
+                                <div className="text-slate-300 text-sm leading-relaxed">
+                                    {analysisResult.details}
+                                    {activeNotes.length > 0 && (
+                                        <div className="mt-2 text-xs text-slate-500">
+                                            演算法正在計算音程關係...
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                    </main>
+
+                    {/* Footer Instructions */}
+                    <div className="mt-8 max-w-2xl text-center text-slate-500 text-sm">
+                        <p>使用說明：左側音名按鈕可點擊切換「發聲 (顯示音名)」或「禁用 (✕)」。這能幫助您排除某些不需要刷到的弦（例如低音弦）。上方箭頭可設定 Capo 位置。</p>
+                    </div>
+
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<GuitarChordApp />);
+    </script>
+</body>
+</html>
